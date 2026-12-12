@@ -55,8 +55,17 @@ nav .wrap{display:flex;align-items:center;justify-content:space-between;height:6
 nav .name{font-family:'Space Grotesk',Inter,system-ui,sans-serif;font-weight:700;font-size:15px;letter-spacing:.02em}
 nav ul{display:flex;gap:28px;list-style:none;font-size:14px;color:var(--muted)}
 nav ul a:hover,nav ul a.active{color:var(--text)}
-nav .cv{color:var(--text);border:1px solid var(--line);padding:6px 14px;border-radius:6px}
-nav .cv:hover{border-color:var(--muted)}
+nav .cv{color:var(--accent);border:1px solid rgba(111,174,132,.45);background:rgba(111,174,132,.08);padding:6px 14px;border-radius:6px}
+nav .cv:hover{border-color:var(--accent);background:rgba(111,174,132,.14)}
+nav{transition:transform .3s ease}
+nav.hide{transform:translateY(-100%)}
+/* card border: faint sage edge fading from the top-left corner, brighter on hover */
+.game,.pcard .thumb{position:relative}
+.game::after,.pcard .thumb::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;z-index:2;
+ background:linear-gradient(135deg,rgba(111,174,132,.75),rgba(111,174,132,.12) 35%,rgba(255,255,255,.04) 65%,rgba(111,174,132,.22));
+ -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:.85;transition:opacity .25s}
+.game:hover::after,.game:focus-visible::after,.pcard:hover .thumb::after{opacity:1}
+.game:hover,.game:focus-visible{box-shadow:0 8px 28px -12px rgba(111,174,132,.35)}
 
 /* media placeholders */
 .media{display:block;width:100%;aspect-ratio:16/9;background:var(--panel);border-radius:10px;object-fit:cover;position:relative;overflow:hidden}
@@ -265,8 +274,8 @@ body.cs-standalone .cs-newtab{display:none}
 
 /* game cards */
 .games{display:grid;grid-template-columns:repeat(5,1fr);gap:16px}
-.game{all:unset;cursor:pointer;display:flex;flex-direction:column;justify-content:flex-start;border-radius:10px;overflow:hidden;background:var(--panel);border:1px solid var(--line);transition:border-color .2s,transform .2s}
-.game:hover,.game:focus-visible{border-color:#3a3c42;transform:translateY(-2px)}
+.game{all:unset;cursor:pointer;position:relative;display:flex;flex-direction:column;justify-content:flex-start;border-radius:10px;overflow:hidden;background:var(--panel);border:1px solid transparent;transition:border-color .2s,transform .2s}
+.game:hover,.game:focus-visible{transform:translateY(-2px)}
 .game:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .thumb{display:block;width:100%;aspect-ratio:16/9;background:#18191c center/cover no-repeat;position:relative;transition:transform .35s}
 .game .thumb{aspect-ratio:2/3}
@@ -686,7 +695,7 @@ const vs=`#version 300 es
 in vec2 p;void main(){gl_Position=vec4(p,0,1);}`;
 const fs=`#version 300 es
 precision highp float;
-uniform vec2 r;uniform float t;uniform vec2 m;out vec4 o;
+uniform vec2 r;uniform float t;uniform vec2 m;uniform float k;out vec4 o;
 float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
@@ -702,7 +711,7 @@ void main(){
  float d5=abs(fract(v/5.+.5)-.5)*5.;
  float major=1.-smoothstep(.0,1.5*w,d5);                             // every 5th line a bit stronger
  float region=smoothstep(.25,.75,fbm(uv*.6+T*.5+9.));               // lines fade in and out across the screen
- float a=(line*.028+major*.036)*(.35+.65*region) + (line+major)*near*.2;   // lines light up near the cursor
+ float a=(line*.028+major*.036)*(.35+.65*region) + (line+major)*near*.2*k;   // lines light up near the cursor
  vec2 c=gl_FragCoord.xy/r-.5; a*=1.-dot(c,c)*1.1;                   // vignette
  a+=(h(gl_FragCoord.xy+fract(t))-.5)/255.;                          // dither, no banding
  a=max(a,0.); vec3 col=vec3(.44,.70,.53);
@@ -714,22 +723,31 @@ if(a&&b){
  const pr=gl.createProgram();gl.attachShader(pr,a);gl.attachShader(pr,b);gl.linkProgram(pr);gl.useProgram(pr);
  const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
  const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
- const uR=gl.getUniformLocation(pr,'r'),uT=gl.getUniformLocation(pr,'t'),uM=gl.getUniformLocation(pr,'m');
+ const uR=gl.getUniformLocation(pr,'r'),uT=gl.getUniformLocation(pr,'t'),uM=gl.getUniformLocation(pr,'m'),uK=gl.getUniformLocation(pr,'k');
  const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
  let W=0,H=0,mx=-9999,my=-9999,tx=mx,ty=my,last=0,t0=performance.now();
  const size=()=>{const d=Math.min(devicePixelRatio||1,1.5);W=cv.width=Math.round(innerWidth*d);H=cv.height=Math.round(innerHeight*d);gl.viewport(0,0,W,H);};
- size();addEventListener('resize',size);
- addEventListener('pointermove',e=>{const d=W/innerWidth;tx=e.clientX*d;ty=H-e.clientY*d;},{passive:true});
+ size();
+ // mobile browsers resize the viewport while the URL bar slides; only rebuild on real size changes to avoid flicker/stepping
+ let lw=innerWidth,lh=innerHeight;
+ addEventListener('resize',()=>{if(innerWidth!==lw||Math.abs(innerHeight-lh)>160){lw=innerWidth;lh=innerHeight;size();}});
+ let k=1,kt=1,touching=false;
+ const at=e=>{const d=W/innerWidth;tx=e.clientX*d;ty=H-e.clientY*d;};
+ addEventListener('pointermove',e=>{if(e.pointerType==='touch'&&!touching)return;at(e);},{passive:true});
+ addEventListener('pointerdown',e=>{at(e);if(e.pointerType==='touch'){touching=true;mx=tx;my=ty;kt=1.6;k=Math.max(k,.6);}},{passive:true});
+ const up=e=>{if(e.pointerType==='touch'){touching=false;kt=0;}};
+ addEventListener('pointerup',up,{passive:true});addEventListener('pointercancel',up,{passive:true});
  const draw=now=>{
    if(!still) requestAnimationFrame(draw);
    if(document.hidden||now-last<33) return; last=now;
-   mx+=(tx-mx)*.06;my+=(ty-my)*.06; if(mx<-9000){mx=tx;my=ty;}
-   gl.uniform2f(uR,W,H);gl.uniform1f(uT,(now-t0)/1000+60.);gl.uniform2f(uM,mx,my);
+   mx+=(tx-mx)*.12;my+=(ty-my)*.12; if(mx<-9000){mx=tx;my=ty;} k+=(kt-k)*(kt>k?.25:.04); if(!touching&&kt>1)kt=1;
+   gl.uniform2f(uR,W,H);gl.uniform1f(uT,(now-t0)/1000+60.);gl.uniform2f(uM,mx,my);gl.uniform1f(uK,k);
    gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLES,0,3);
  };
  requestAnimationFrame(t=>{last=-99;draw(t);cv.classList.add('on');});
 }}
 }
+(()=>{const n=document.getElementById('nav');let y=scrollY;addEventListener('scroll',()=>{const c=scrollY;if(innerWidth<=820&&c>y&&c>80)n.classList.add('hide');else if(c<y-4||c<80)n.classList.remove('hide');y=c;},{passive:true});})();
 </script>
 </body>
 </html>
